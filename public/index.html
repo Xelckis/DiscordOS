@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Discord OS Bootloader</title>
+    <script src="v86/libv86.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: #000;
+            color: #e6edf3;
+            font-family: monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        #menu {
+            border: 1px solid #30363d;
+            background: #161b22;
+            padding: 28px 32px;
+            max-width: 440px;
+            width: 100%;
+            text-align: center;
+        }
+
+        #menu h1 {
+            font-size: 18px;
+            margin-bottom: 8px;
+            color: #e8e8e8;
+            letter-spacing: 1px;
+        }
+
+        #menu p {
+            font-size: 13px;
+            color: #8b949e;
+            margin-bottom: 20px;
+        }
+
+        #menu .menu-info {
+            font-size: 15px;
+        }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 12px 16px;
+            margin-bottom: 10px;
+            background: #0d0f12;
+            color: #e6edf3;
+            border: 1px solid #30363d;
+            font-family: monospace;
+            font-size: 14px;
+            cursor: pointer;
+            text-align: left;
+        }
+
+        .btn:hover {
+            border-color: #3fb950;
+            color: #3fb950;
+        }
+
+        #emulator_view {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+        }
+
+        #topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 960px;
+            font-size: 13px;
+            color: #8b949e;
+        }
+
+        #btn_back {
+            padding: 6px 12px;
+            background: #161b22;
+            color: #e6edf3;
+            border: 1px solid #30363d;
+            font-family: monospace;
+            cursor: pointer;
+        }
+
+        #btn_back:hover {
+            border-color: #f85149;
+            color: #f85149;
+        }
+
+        #screen_container {
+            background: #000;
+            border: 1px solid #30363d;
+            display: inline-block;
+            cursor: pointer;
+        }
+
+        #screen_container div {
+            white-space: pre;
+            font: 14px monospace;
+            line-height: 14px;
+            color: #fff;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Tela 1: Menu Bootloader -->
+    <div id="menu">
+        <h1>DISCORD OS</h1>
+        <p>By Gambiarra Labs</p>
+        <p class="menu-info">Selecione qual sistema:</p>
+        <button class="btn" id="btn_linux">[1] Alpine Linux (x86)</button>
+        <button class="btn" id="btn_win98">[2] Windows 98 SE</button>
+        <button class="btn" id="btn_doom">[3] DOOM (FreeDOS)</button>
+    </div>
+
+    <!-- Tela 2: Emulador -->
+    <div id="emulator_view">
+        <div id="topbar">
+            <span id="os_status">Booting...</span>
+            <button id="btn_back">← Voltar ao Menu</button>
+        </div>
+        <div id="screen_container">
+            <div></div>
+            <canvas style="display: none"></canvas>
+        </div>
+    </div>
+
+    <script>
+        "use strict";
+
+        const menuEl = document.getElementById("menu");
+        const emulatorViewEl = document.getElementById("emulator_view");
+        const screenContainer = document.getElementById("screen_container");
+        const osStatusEl = document.getElementById("os_status");
+
+        let currentOS = null;
+
+        function stopEmulator() {
+            if (window.emulator) {
+                window.emulator.destroy();
+                window.emulator = null;
+            }
+            screenContainer.querySelector("div").textContent = "";
+            screenContainer.querySelector("canvas").style.display = "none";
+            currentOS = null;
+        }
+
+        function showMenu() {
+            stopEmulator();
+            emulatorViewEl.style.display = "none";
+            menuEl.style.display = "block";
+        }
+
+        function startLinux() {
+            stopEmulator();
+            currentOS = "linux";
+            menuEl.style.display = "none";
+            emulatorViewEl.style.display = "flex";
+            osStatusEl.textContent = "Rodando: Alpine Linux (x86)";
+
+            const emulator = window.emulator = new V86({
+                wasm_path: "v86/v86.wasm",
+                memory_size: 512 * 1024 * 1024,
+                vga_memory_size: 8 * 1024 * 1024,
+                screen_container: screenContainer,
+                bios: {url: "v86/seabios.bin"},
+                vga_bios: {url: "v86/vgabios.bin"},
+                cdrom: {url: "alpine-virt-3.25.1-x86.iso"},
+                autostart: true,
+            });
+
+            let buffer = "";
+            let jaLogou = false;
+
+            emulator.add_listener("serial0-output-byte", function (byte) {
+                if (jaLogou) return;
+
+                buffer += String.fromCharCode(byte);
+                if (buffer.length > 100) {
+                    buffer = buffer.slice(-100);
+                }
+
+                if (buffer.includes("localhost login:")) {
+                    jaLogou = true;
+                    console.log("Prompt de login detectado!");
+
+                    setTimeout(() => {
+                        emulator.keyboard_send_text("root\n");
+                    }, 500);
+                }
+            });
+        }
+
+        function startWin98() {
+            stopEmulator();
+            currentOS = "win98";
+            menuEl.style.display = "none";
+            emulatorViewEl.style.display = "flex";
+            osStatusEl.textContent = "Rodando: Windows 98 SE (clique na tela para travar o mouse, Esc solta)";
+
+            window.emulator = new V86({
+                wasm_path: "v86/v86.wasm",
+                memory_size: 128 * 1024 * 1024,
+                vga_memory_size: 8 * 1024 * 1024,
+                screen_container: screenContainer,
+                bios: {url: "v86/seabios.bin"},
+                vga_bios: {url: "v86/vgabios.bin"},
+                hda: {
+                    url: "win98.img",
+                    async: true,
+                    size: 536870912,
+                },
+                autostart: true,
+            });
+        }
+
+        function startDoom() {
+            stopEmulator();
+            currentOS = "doom";
+            menuEl.style.display = "none";
+            emulatorViewEl.style.display = "flex";
+            osStatusEl.textContent = "Rodando: DOOM via FreeDOS (Setas = mover | Ctrl = atirar | Espaço = abrir)";
+
+            window.emulator = new V86({
+                wasm_path: "v86/v86.wasm",
+                memory_size: 32 * 1024 * 1024,
+                vga_memory_size: 8 * 1024 * 1024,
+                screen_container: screenContainer,
+                bios: {url: "v86/seabios.bin"},
+                vga_bios: {url: "v86/vgabios.bin"},
+                hda: {
+                    url: "doom.img",
+                },
+                autostart: true,
+            });
+        }
+
+        screenContainer.addEventListener("click", function () {
+            if (window.emulator && currentOS === "win98") {
+                window.emulator.lock_mouse();
+            }
+        });
+
+        document.getElementById("btn_linux").addEventListener("click", startLinux);
+        document.getElementById("btn_win98").addEventListener("click", startWin98);
+        document.getElementById("btn_doom").addEventListener("click", startDoom);
+        document.getElementById("btn_back").addEventListener("click", showMenu);
+    </script>
+
+    <script type="module">
+        import {DiscordSDK} from "./discord-sdk.js";
+    </script>
+</body>
+
+</html>
